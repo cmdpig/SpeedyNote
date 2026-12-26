@@ -30,6 +30,14 @@ namespace {
 void ensureLatexFontsRegistered()
 {
     static const bool done = []() {
+        for (const char* path : {
+                 ":/resources/fonts/SpeedyNoteLaTeXBlackboard-Regular.ttf",
+                 ":/resources/fonts/SpeedyNoteLaTeXCalligraphic-Regular.ttf",
+                 ":/resources/fonts/SpeedyNoteLaTeXCalligraphic-Bold.ttf",
+                 ":/resources/fonts/SpeedyNoteLaTeXFraktur-Regular.ttf",
+                 ":/resources/fonts/SpeedyNoteLaTeXFraktur-Bold.ttf"}) {
+            QFontDatabase::addApplicationFont(QString::fromLatin1(path));
+        }
         QStringList roots;
         auto addRoot = [&roots](const QString& root) {
             if (!root.isEmpty() && QDir(root).exists()
@@ -174,6 +182,30 @@ QString latexMathFamily()
         QStringLiteral("DejaVu Math TeX Gyre"),
         QStringLiteral("Cambria Math"),
         QStringLiteral("Noto Sans Math"),
+    });
+    return family;
+}
+
+QString latexBlackboardFamily()
+{
+    static const QString family = pickFirstFamily({
+        QStringLiteral("SpeedyNote LaTeX Blackboard"),
+    });
+    return family;
+}
+
+QString latexCalligraphicFamily()
+{
+    static const QString family = pickFirstFamily({
+        QStringLiteral("SpeedyNote LaTeX Calligraphic"),
+    });
+    return family;
+}
+
+QString latexFrakturFamily()
+{
+    static const QString family = pickFirstFamily({
+        QStringLiteral("SpeedyNote LaTeX Fraktur"),
     });
     return family;
 }
@@ -2209,13 +2241,22 @@ private:
                 font.setBold(true);
                 font.setItalic(false);
             } else {
-                // All math glyphs (including \mathbb, \mathcal, \mathfrak,
-                // \mathsf and Greek) come from the LaTeX math font.
-                QString family = latexMathFamily();
+                QString family;
+                if (style.charMap == MathCharMap::Blackboard)
+                    family = latexBlackboardFamily();
+                else if (style.charMap == MathCharMap::Calligraphic)
+                    family = latexCalligraphicFamily();
+                else if (style.charMap == MathCharMap::Fraktur)
+                    family = latexFrakturFamily();
+                if (family.isEmpty())
+                    family = latexMathFamily();
                 if (family.isEmpty())
                     family = latexTextFamily();
+                QString fallback = latexMathFamily();
+                if (fallback.isEmpty())
+                    fallback = m_baseFont.family();
                 if (!family.isEmpty())
-                    setFontFamilies(font, family, latexMathFallback(family));
+                    setFontFamilies(font, family, fallback);
                 font.setBold(bold);
                 font.setItalic(false);
             }
@@ -4173,6 +4214,13 @@ private:
             QString glyph = info.glyph;
             if (italic)
                 glyph = mathItalicGlyph(glyph);
+            if (name == QLatin1String("Bbbk")
+                && !latexBlackboardFamily().isEmpty()) {
+                setFontFamilies(font, latexBlackboardFamily(),
+                                latexMathFamily());
+                font.setBold(false);
+                font.setItalic(false);
+            }
             BoxPtr box = std::make_shared<TextBox>(glyph, font, ink(style));
             box->bigOperator = info.bigOperator;
             box->sideScripts = info.bigOperator
