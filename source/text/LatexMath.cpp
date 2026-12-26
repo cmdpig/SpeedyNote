@@ -1060,12 +1060,15 @@ const QHash<QString, QString>& mathbbTable()
             0x1D544, 0x2115, 0x1D546, 0x2119,
             0x211A, 0x211D, 0x1D54A, 0x1D54B,
             0x1D54C, 0x1D54D, 0x1D54E, 0x1D54F,
-            0x1D548, 0x2124,
+            0x1D550, 0x2124,
         };
         for (int i = 0; i < letters.size(); ++i)
             t.insert(QString(letters.at(i)), fromCodePoint(blackboard.at(i)));
-        t.insert(QStringLiteral("0"), QStringLiteral("\U0001D7D8"));
-        t.insert(QStringLiteral("1"), QStringLiteral("\U0001D7D9"));
+        const QString lower = QStringLiteral("abcdefghijklmnopqrstuvwxyz");
+        for (int i = 0; i < lower.size(); ++i)
+            t.insert(QString(lower.at(i)), fromCodePoint(0x1D552u + i));
+        for (int i = 0; i <= 9; ++i)
+            t.insert(QString::number(i), fromCodePoint(0x1D7D8u + i));
         return t;
     }();
     return table;
@@ -2192,22 +2195,28 @@ private:
     {
         QFont font = style.font;
         if (style.mathDefault) {
-            if (bold && style.roman && !italic) {
-                // \mathbf / f: upright bold Computer Modern Roman.
+            if (bold && style.roman && !italic
+                && style.charMap == MathCharMap::Normal) {
+                // \mathbf / \bf: upright bold Computer Modern Roman, with
+                // the math font as fallback for Greek and other math glyphs.
                 const QString family = latexTextFamily();
-                if (!family.isEmpty())
-                    setFontFamilies(font, family, m_baseFont.family());
+                if (!family.isEmpty()) {
+                    setFontFamilies(font, family,
+                                    latexMathFamily().isEmpty()
+                                        ? m_baseFont.family()
+                                        : latexMathFamily());
+                }
                 font.setBold(true);
                 font.setItalic(false);
             } else {
+                // All math glyphs (including \mathbb, \mathcal, \mathfrak,
+                // \mathsf and Greek) come from the LaTeX math font.
                 QString family = latexMathFamily();
                 if (family.isEmpty())
                     family = latexTextFamily();
                 if (!family.isEmpty())
                     setFontFamilies(font, family, latexMathFallback(family));
                 font.setBold(bold);
-                // Italic math glyphs come from Unicode math-italic code
-                // points, not from a synthetically slanted face.
                 font.setItalic(false);
             }
         } else {
