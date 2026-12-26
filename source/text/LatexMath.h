@@ -16,6 +16,8 @@
 #include <QImage>
 #include <QSizeF>
 #include <QString>
+#include <QVector>
+#include <QPair>
 
 namespace LatexMath {
 
@@ -44,5 +46,14 @@ RenderResult render(const QString& source,
                     bool displayStyle = false,
                     qreal maxWidth = -1.0,
                     qreal devicePixelRatio = 3.0);
+
+/**
+ * @brief Collect the ordered leaf text runs produced by the math typesetter.
+ *
+ * Each entry holds the QFont selected by the math font logic and the string
+ * passed to QPainter::drawText. Used by vector-level rendering tests.
+ */
+QVector<QPair<QFont, QString>> textRuns(const QString& source,
+                                        const QFont& baseFont);
 
 } // namespace LatexMath

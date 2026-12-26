@@ -1882,3 +1882,28 @@ if(ENABLE_BENCHMARK AND UNIX AND NOT APPLE AND NOT ANDROID AND NOT OHOS)
                        "(needs wayland-client, wayland-scanner, wayland-protocols, Qt GuiPrivate)")
     endif()
 endif()
+
+# Vector-level LaTeX math consistency test: renders \mathbb through pdflatex
+# and through LatexMath, generates SVG from each, and compares SHA-256 hashes.
+option(SPEEDYNOTE_MATH_SVG_TESTS "Build LaTeX math SVG hash tests" ON)
+if(SPEEDYNOTE_MATH_SVG_TESTS AND NOT ANDROID AND NOT IOS AND NOT OHOS)
+    find_package(Qt${QT_VERSION_MAJOR} QUIET COMPONENTS Test)
+    if(TARGET Qt${QT_VERSION_MAJOR}::Test)
+        enable_testing()
+        add_executable(latexmath_svg_test
+            tests/tst_latexmath_svg.cpp
+            source/text/LatexMath.cpp
+        )
+        set_target_properties(latexmath_svg_test PROPERTIES AUTOMOC ON)
+        target_include_directories(latexmath_svg_test PRIVATE
+            "${CMAKE_CURRENT_SOURCE_DIR}/source/text")
+        target_link_libraries(latexmath_svg_test PRIVATE
+            Qt${QT_VERSION_MAJOR}::Core
+            Qt${QT_VERSION_MAJOR}::Gui
+            Qt${QT_VERSION_MAJOR}::Test)
+        add_test(NAME LatexMathSvgHash COMMAND latexmath_svg_test)
+        set_tests_properties(LatexMathSvgHash PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+            TIMEOUT 120)
+    endif()
+endif()

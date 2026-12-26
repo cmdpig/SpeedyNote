@@ -27,6 +27,8 @@ namespace {
 // Fonts and symbols
 // ============================================================================
 
+QString g_msbmType1Family;
+
 void ensureLatexFontsRegistered()
 {
     static const bool done = []() {
@@ -79,6 +81,22 @@ void ensureLatexFontsRegistered()
             }
             registerIfPresent(lmMath
                               + QStringLiteral("/latinmodern-math.otf"));
+            if (g_msbmType1Family.isEmpty()) {
+                // AMS msbm Type1 is the exact font pdflatex embeds for \mathbb.
+                // Its internal FamilyName string is "Euler", so query the
+                // registered application font ID rather than hardcoding it.
+                const QString msbmPath =
+                    root + QStringLiteral("/fonts/type1/public/amsfonts/symbols/msbm10.pfb");
+                if (QFileInfo::exists(msbmPath)) {
+                    const int id = QFontDatabase::addApplicationFont(msbmPath);
+                    if (id >= 0) {
+                        const QStringList fams =
+                            QFontDatabase::applicationFontFamilies(id);
+                        if (!fams.isEmpty())
+                            g_msbmType1Family = fams.first();
+                    }
+                }
+            }
             registerIfPresent(root
                 + QStringLiteral("/fonts/opentype/public/asana-math/Asana-Math.otf"));
             registerIfPresent(
@@ -183,16 +201,35 @@ QString latexMathFamily()
     return family;
 }
 
+QString msbmType1BlackboardFamily()
+{
+    ensureLatexFontsRegistered();
+    return g_msbmType1Family;
+}
+
 QString latexBlackboardFamily()
 {
-    // Asana Math carries AMS's msbm blackboard-bold design with full Unicode
-    // mathbb coverage (capitals, lowercase, digits) and renders cleanly in Qt;
-    // Latin Modern Math's legacy BMP mathbb glyphs look thin/broken in Qt.
+    // Prefer AMS msbm (the Type1 font pdflatex's \mathbb uses). When TeX's
+    // Type1 file is unavailable, fall back to OpenType math fonts with full
+    // Unicode mathbb coverage.
+    if (!msbmType1BlackboardFamily().isEmpty())
+        return msbmType1BlackboardFamily();
     static const QString family = pickFirstFamily({
         QStringLiteral("Asana Math"),
         QStringLiteral("TeX Gyre DejaVu Math"),
         QStringLiteral("DejaVu Math TeX Gyre"),
         QStringLiteral("STIX Two Math"),
+        QStringLiteral("Latin Modern Math"),
+    });
+    return family;
+}
+
+QString latexBlackboardFallbackFamily()
+{
+    static const QString family = pickFirstFamily({
+        QStringLiteral("Asana Math"),
+        QStringLiteral("TeX Gyre DejaVu Math"),
+        QStringLiteral("DejaVu Math TeX Gyre"),
         QStringLiteral("Latin Modern Math"),
     });
     return family;
@@ -1187,6 +1224,10 @@ struct Box {
 
     virtual ~Box() = default;
     virtual void paint(QPainter& painter, qreal x, qreal baseline) const = 0;
+    virtual void collectTextRuns(QVector<QPair<QFont, QString>>& out) const
+    {
+        Q_UNUSED(out);
+    }
 };
 
 using BoxPtr = std::shared_ptr<Box>;
@@ -1243,6 +1284,11 @@ struct TextBox : Box {
         painter.drawText(QPointF(x, baseline), text);
         painter.restore();
     }
+
+    void collectTextRuns(QVector<QPair<QFont, QString>>& out) const override
+    {
+        out.append(qMakePair(font, text));
+    }
 };
 
 struct RowBox : Box {
@@ -1271,6 +1317,14 @@ struct RowBox : Box {
                 continue;
             item->paint(painter, cursor, baseline);
             cursor += item->width;
+        }
+    }
+
+    void collectTextRuns(QVector<QPair<QFont, QString>>& out) const override
+    {
+        for (const BoxPtr& item : items) {
+            if (item)
+                item->collectTextRuns(out);
         }
     }
 };
@@ -2264,7 +2318,12 @@ private:
                     family = latexMathFamily();
                 if (family.isEmpty())
                     family = latexTextFamily();
-                QString fallback = latexMathFamily();
+                QString fallback =
+                    (style.charMap == MathCharMap::Blackboard)
+                        ? latexBlackboardFallbackFamily()
+                        : QString();
+                if (fallback.isEmpty())
+                    fallback = latexMathFamily();
                 if (fallback.isEmpty())
                     fallback = m_baseFont.family();
                 if (!family.isEmpty())
@@ -2784,7 +2843,14 @@ private:
             QString glyph(c);
             bool mapped = false;
             if (style.charMap == MathCharMap::Blackboard) {
-                glyph = mapBlackboard(glyph);
+                // AMS msbm Type1 uses TeX slots 65..90 (ASCII A-Z) for its
+                // blackboard capitals; its cmap has no U+1D538 mathbb block.
+                if (!msbmType1BlackboardFamily().isEmpty()
+                    && c >= QLatin1Char('A') && c <= QLatin1Char('Z')) {
+                    glyph = QString(c);
+                } else {
+                    glyph = mapBlackboard(glyph);
+                }
                 mapped = true;
             } else if (style.charMap == MathCharMap::Calligraphic) {
                 glyph = mapCalligraphic(glyph);
@@ -4229,10 +4295,16 @@ private:
             QString glyph = info.glyph;
             if (italic)
                 glyph = mathItalicGlyph(glyph);
-            if (name == QLatin1String("Bbbk")
-                && !latexBlackboardFamily().isEmpty()) {
-                setFontFamilies(font, latexBlackboardFamily(),
-                                latexMathFamily());
+            if (name == QLatin1String("Bbbk")) {
+                if (!msbmType1BlackboardFamily().isEmpty()) {
+                    // TeX msbm slot 124 is \Bbbk.
+                    glyph = QString(QChar(124));
+                    setFontFamilies(font, msbmType1BlackboardFamily(),
+                                    latexBlackboardFallbackFamily());
+                } else if (!latexBlackboardFamily().isEmpty()) {
+                    setFontFamilies(font, latexBlackboardFamily(),
+                                    latexBlackboardFallbackFamily());
+                }
                 font.setBold(false);
                 font.setItalic(false);
             }
@@ -4676,6 +4748,20 @@ RenderResult render(const QString& source, const QFont& baseFont,
 {
     return renderCached(source, baseFont, color, displayStyle, maxWidth,
                         devicePixelRatio);
+}
+
+QVector<QPair<QFont, QString>> textRuns(const QString& source,
+                                        const QFont& baseFont)
+{
+    QVector<QPair<QFont, QString>> out;
+    const QString trimmed = source.trimmed();
+    if (trimmed.isEmpty())
+        return out;
+    Parser parser(trimmed, baseFont, QColor(Qt::black), false);
+    BoxPtr root = parser.parse();
+    if (root)
+        root->collectTextRuns(out);
+    return out;
 }
 
 } // namespace LatexMath
