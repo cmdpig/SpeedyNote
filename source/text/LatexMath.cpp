@@ -30,14 +30,6 @@ namespace {
 void ensureLatexFontsRegistered()
 {
     static const bool done = []() {
-        for (const char* path : {
-                 ":/resources/fonts/SpeedyNoteLaTeXBlackboard-Regular.ttf",
-                 ":/resources/fonts/SpeedyNoteLaTeXCalligraphic-Regular.ttf",
-                 ":/resources/fonts/SpeedyNoteLaTeXCalligraphic-Bold.ttf",
-                 ":/resources/fonts/SpeedyNoteLaTeXFraktur-Regular.ttf",
-                 ":/resources/fonts/SpeedyNoteLaTeXFraktur-Bold.ttf"}) {
-            QFontDatabase::addApplicationFont(QString::fromLatin1(path));
-        }
         QStringList roots;
         auto addRoot = [&roots](const QString& root) {
             if (!root.isEmpty() && QDir(root).exists()
@@ -87,6 +79,11 @@ void ensureLatexFontsRegistered()
             }
             registerIfPresent(lmMath
                               + QStringLiteral("/latinmodern-math.otf"));
+            registerIfPresent(root
+                + QStringLiteral("/fonts/opentype/public/asana-math/Asana-Math.otf"));
+            registerIfPresent(
+                root
+                + QStringLiteral("/fonts/opentype/public/tex-gyre-math/texgyredejavu-math.otf"));
             for (const char* name : {
                      "cmunrm.otf", "cmunri.otf", "cmunbx.otf", "cmunbi.otf",
                      "cmunss.otf", "cmunsi.otf", "cmuntt.otf", "cmunti.otf"}) {
@@ -188,8 +185,15 @@ QString latexMathFamily()
 
 QString latexBlackboardFamily()
 {
+    // Asana Math carries AMS's msbm blackboard-bold design with full Unicode
+    // mathbb coverage (capitals, lowercase, digits) and renders cleanly in Qt;
+    // Latin Modern Math's legacy BMP mathbb glyphs look thin/broken in Qt.
     static const QString family = pickFirstFamily({
-        QStringLiteral("SpeedyNote LaTeX Blackboard"),
+        QStringLiteral("Asana Math"),
+        QStringLiteral("TeX Gyre DejaVu Math"),
+        QStringLiteral("DejaVu Math TeX Gyre"),
+        QStringLiteral("STIX Two Math"),
+        QStringLiteral("Latin Modern Math"),
     });
     return family;
 }
@@ -197,7 +201,10 @@ QString latexBlackboardFamily()
 QString latexCalligraphicFamily()
 {
     static const QString family = pickFirstFamily({
-        QStringLiteral("SpeedyNote LaTeX Calligraphic"),
+        QStringLiteral("Latin Modern Math"),
+        QStringLiteral("New Computer Modern Math"),
+        QStringLiteral("NewComputerModernMath"),
+        QStringLiteral("DejaVu Math TeX Gyre"),
     });
     return family;
 }
@@ -205,7 +212,10 @@ QString latexCalligraphicFamily()
 QString latexFrakturFamily()
 {
     static const QString family = pickFirstFamily({
-        QStringLiteral("SpeedyNote LaTeX Fraktur"),
+        QStringLiteral("Latin Modern Math"),
+        QStringLiteral("New Computer Modern Math"),
+        QStringLiteral("NewComputerModernMath"),
+        QStringLiteral("DejaVu Math TeX Gyre"),
     });
     return family;
 }
@@ -2241,6 +2251,8 @@ private:
                 font.setBold(true);
                 font.setItalic(false);
             } else {
+                const bool mathAlphabet =
+                    (style.charMap != MathCharMap::Normal);
                 QString family;
                 if (style.charMap == MathCharMap::Blackboard)
                     family = latexBlackboardFamily();
@@ -2257,7 +2269,10 @@ private:
                     fallback = m_baseFont.family();
                 if (!family.isEmpty())
                     setFontFamilies(font, family, fallback);
-                font.setBold(bold);
+                // Math alphabet fonts (Asana msbm blackboard, LM mathcal and
+                // mathfrak) are single-weight OpenType faces; synthetic bold
+                // outlines them or smears the double strokes.
+                font.setBold(mathAlphabet ? false : bold);
                 font.setItalic(false);
             }
         } else {
